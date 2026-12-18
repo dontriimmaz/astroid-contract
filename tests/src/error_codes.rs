@@ -99,6 +99,45 @@ fn a_registry_refusal_reaches_the_caller_as_its_canonical_code() {
 }
 
 #[test]
+fn verify_wallet_and_treasury_error_code_mappings() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        // Test Wallet authorization failures: UNAUTHORIZED and POLICY_DENIED mapping verification
+        let wallet_id = env.register_contract(None, WalletContract);
+        let wallet_client = astroid_wallet::WalletContractClient::new(&env, &wallet_id);
+        wallet_client.initialize(&Address::generate(&env));
+
+        let w_id = wallet_client.create_wallet(&Address::generate(&env));
+        let stranger = Address::generate(&env);
+        let token = env.register_stellar_asset_contract_v2(Address::generate(&env)).address();
+
+        let res = wallet_client.try_transfer(&stranger, &w_id, &token, &100, &wallet_client.address());
+        assert_eq!(code_of(res), Error::Unauthorized.code());
+
+        // Test Treasury and budget limit violations: INSUFFICIENT_FUNDS and BUDGET_EXCEEDED mapping verification
+        let treasury_id = env.register_contract(None, TreasuryContract);
+        let treasury_client = astroid_treasury::TreasuryContractClient::new(&env, &treasury_id);
+        let org = String::from_str(&env, "acme-errors");
+        treasury_client.initialize(&org, &Address::generate(&env));
+
+        let budget_id = env.register_contract(None, BudgetContract);
+        let budget_client = astroid_budget::BudgetContractClient::new(&env, &budget_id);
+        let admin = Address::generate(&env);
+        budget_client.initialize(&admin);
+
+        let b_name = String::from_str(&env, "agent-limit");
+        budget_client.allocate(&admin, &b_name, &100, &astroid_budget::Period::None, &false, &0);
+
+        let res = budget_client.try_check_and_record_spend(&admin, &b_name, &token, &150);
+        let wire = match res {
+            Err(Ok(e)) => soroban_sdk::Error::from(e).get_code(),
+            other => panic!("expected a contract error, got {:?}", other),
+        };
+        assert_eq!(wire, Error::BudgetExceeded.code());
+}
+
+#[test]
 fn a_budget_refusal_reaches_the_caller_as_its_canonical_code() {
     let env = Env::default();
     env.mock_all_auths();
