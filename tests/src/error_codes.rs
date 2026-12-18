@@ -114,13 +114,7 @@ fn verify_wallet_and_treasury_error_code_mappings() {
         .register_stellar_asset_contract_v2(Address::generate(&env))
         .address();
 
-    let res = wallet_client.try_transfer(
-        &stranger,
-        &w_id,
-        &token,
-        &100,
-        &wallet_client.address(),
-    );
+    let res = wallet_client.try_transfer(&stranger, &w_id, &token, &100, &wallet_client.address());
     assert_eq!(code_of(res), Error::Unauthorized.code());
 
     // Test Treasury and budget limit violations: INSUFFICIENT_FUNDS and BUDGET_EXCEEDED mapping verification
