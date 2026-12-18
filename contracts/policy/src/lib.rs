@@ -971,6 +971,22 @@ impl PolicyContract {
         Ok(())
     }
 
+    /// Standardized authorization guard for administrative policy mutations.
+    ///
+    /// Wraps Soroban's [`Address::require_auth`] so the invocation tree must
+    /// carry a valid signature for `actor`; the Soroban host verifies the
+    /// signature rather than trusting the address passed in the arguments.
+    /// Policy ownership (the `owner` recorded in the [`Policy`] being mutated)
+    /// is enforced by [`Self::require_policy_owner`], which runs this guard
+    /// first and returns [`Error::Unauthorized`] when `actor` is not the
+    /// policy owner. Routing every mutating entrypoint through this single
+    /// guard ensures a future update cannot silently omit the check.
+    #[allow(dead_code)]
+    fn require_admin_auth(_env: &Env, actor: &Address) -> Result<(), Error> {
+        actor.require_auth();
+        Ok(())
+    }
+
     /// Register a policy. `owner` gates subsequent rotations. Cheap scalar gates
     /// are stored on-chain; the full configuration is hashed for tamper-evidence.
     /// The `rule_combination_strategy` determines how multiple policy rules are combined
@@ -1328,6 +1344,7 @@ impl PolicyContract {
         policy_id: String,
         address: Address,
     ) -> Result<(), Error> {
+        Self::require_admin_auth(&env, &caller)?;
         Self::require_policy_owner(&env, &caller, &policy_id)?;
         let key = DataKey::Blacklist(address.clone());
         if env.storage().persistent().has(&key) {
