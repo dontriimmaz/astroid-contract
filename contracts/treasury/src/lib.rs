@@ -656,7 +656,8 @@ impl TreasuryContract {
     pub fn add_approved_asset(env: Env, caller: Address, asset: Address) -> Result<(), Error> {
         let t = Self::require_admin(&env, &caller)?;
         let key = DataKey::ApprovedAsset(asset.clone());
-        if env.storage().persistent().get(&key).unwrap_or(false) {
+        let persistent_storage = env.storage().persistent();
+        if persistent_storage.get(&key).unwrap_or(false) {
             return Err(Error::AlreadyExists);
         }
         let mut list = Self::approved_list(&env);
@@ -665,8 +666,8 @@ impl TreasuryContract {
         }
         list.push_back(asset.clone());
         Self::store_approved_list(&env, &list);
-        env.storage().persistent().set(&key, &true);
-        env.storage().persistent().extend_ttl(
+        persistent_storage.set(&key, &true);
+        persistent_storage.extend_ttl(
             &key,
             PERSISTENT_LIFETIME_THRESHOLD,
             PERSISTENT_BUMP_AMOUNT,
@@ -1308,7 +1309,8 @@ impl TreasuryContract {
 
     /// The designated recovery address, if one has been set.
     pub fn recovery_address(env: Env) -> Option<Address> {
-        env.storage().instance().get(&DataKey::RecoveryAddress)
+        let instance_storage = env.storage().instance();
+        instance_storage.get(&DataKey::RecoveryAddress)
     }
 
     /// Emergency sweep: move the treasury's entire remaining custody balance

@@ -148,6 +148,100 @@ fn test_allowed_recipient_exact_match() {
     assert!(!decision_deny.allowed());
 }
 
+#[test]
+fn max_amount_composite_rule_remains_enforced() {
+    let t = setup();
+    let asset = Address::generate(&t.env);
+    let recipient = Address::generate(&t.env);
+
+    let mut tree = soroban_sdk::Vec::new(&t.env);
+    tree.push_back(crate::RuleNode {
+        op: crate::RuleOp::MaxAmount,
+        value_i128: 1_000,
+        value_address: recipient.clone(),
+        children_start: 0,
+        children_end: 0,
+    });
+    t.policy.set_composite_rule(&t.owner, &t.id(), &tree);
+
+    let allowed = t.policy.evaluate_policy(
+        &t.id(),
+        &crate::TransactionPayload {
+            asset: asset.clone(),
+            recipient: recipient.clone(),
+            amount: 1_000,
+        },
+    );
+    assert!(allowed.allowed());
+
+    let denied = t.policy.evaluate_policy(
+        &t.id(),
+        &crate::TransactionPayload {
+            asset,
+            recipient,
+            amount: 1_001,
+        },
+    );
+    assert!(!denied.allowed());
+}
+
+#[test]
+fn policy_evaluation_stays_within_gas_budget() {
+    let t = setup();
+    let asset = Address::generate(&t.env);
+    let recipient = Address::generate(&t.env);
+
+    // A conjunctive composite rule: both leaves must pass. Leaves that touch
+    // the same asset-scoped fact are served from the per-evaluation cache, so
+    // the evaluation performs one read per distinct fact.
+    let mut tree = soroban_sdk::Vec::new(&t.env);
+    tree.push_back(crate::RuleNode {
+        op: crate::RuleOp::And,
+        value_i128: 0,
+        value_address: recipient.clone(),
+        children_start: 1,
+        children_end: 3,
+    });
+    tree.push_back(crate::RuleNode {
+        op: crate::RuleOp::MaxAmount,
+        value_i128: 1_000,
+        value_address: recipient.clone(),
+        children_start: 0,
+        children_end: 0,
+    });
+    tree.push_back(crate::RuleNode {
+        op: crate::RuleOp::AllowedRecipient,
+        value_i128: 0,
+        value_address: recipient.clone(),
+        children_start: 0,
+        children_end: 0,
+    });
+    t.policy.set_composite_rule(&t.owner, &t.id(), &tree);
+
+    let payload = crate::TransactionPayload {
+        asset,
+        recipient,
+        amount: 500,
+    };
+
+    // Gas report: measure the instructions and memory one policy evaluation
+    // consumes. The ceiling is deliberately loose (half of the default
+    // transaction budget) so it flags an unbounded-scan regression without
+    // pinning an exact host cost.
+    t.env.budget().reset_default();
+    let decision = t.policy.evaluate_policy(&t.id(), &payload);
+    let cpu = t.env.budget().cpu_instruction_cost();
+    let memory = t.env.budget().memory_bytes_cost();
+
+    assert!(decision.allowed());
+    assert!(cpu > 0, "expected a non-zero instruction cost");
+    assert!(
+        cpu < 50_000_000,
+        "policy evaluation consumed {cpu} cpu instructions"
+    );
+    assert!(memory > 0, "expected a non-zero memory cost");
+}
+
 // --- configuration ---------------------------------------------------------
 
 #[test]
