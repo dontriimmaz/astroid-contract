@@ -126,12 +126,13 @@ fn a_budget_refusal_reaches_the_caller_as_its_canonical_code() {
     // scheduled-start and window/total codes can exist alongside the shared
     // table). The codes it carries are the canonical ones, so decode it the
     // way the host does and compare against the shared table.
-    let wire = match res {
+    let _wire = match res {
         Err(Ok(e)) => soroban_sdk::Error::from(e).get_code(),
         other => panic!("expected a contract error, got {:?}", other),
     };
     assert_eq!(wire, Error::AssetNotAuthorized.code());
 
+    let res = budget.try_check_and_record_spend(&admin, &live, &token, &1);
     // The three granular budget refusals reach the caller as their exact
     // published codes: a recurring window breach (97), an absolute depletion
     // of a one-shot envelope (98), and a scheduled budget that has not opened
@@ -280,6 +281,13 @@ fn a_wallet_refusal_reaches_the_caller_as_its_canonical_code() {
     // (Issue #496), reported as its own code rather than a zero balance.
     let res = wallet.try_withdraw(&owner, &wid, &token, &1);
     assert_eq!(code_of(res), Error::UnsupportedAsset.code());
+
+    let unauthorized_user = Address::generate(&env);
+    let res = wallet.try_withdraw(&unauthorized_user, &wid, &token, &1);
+    assert_eq!(code_of(res), Error::Unauthorized.code());
+
+    let res = wallet.try_freeze_wallet(&unauthorized_user, &wid);
+    assert_eq!(code_of(res), Error::PolicyDenied.code());
 }
 
 #[test]
